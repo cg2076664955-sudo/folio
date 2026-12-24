@@ -1,23 +1,20 @@
 import LibrarySearch from './LibrarySearch';
 import Glyph from './Glyph';
-import React, { useMemo } from 'react';
+import {api} from '../api';
+import {queueThumbnail} from '../utils/noteThumbnail';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronRight,
-  CloudUpload,
   FileUp,
   LayoutGrid,
   PanelLeftOpen,
-  Plus,
   Presentation,
   SquarePen,
-  Upload,
 } from 'lucide-react';
-import { STARTER_TEMPLATES, formatChineseDateHeader, formatRelativeTime } from '../constants';
-import { ArrowUp, NotepadText, Search } from 'lucide-react';
+import { STARTER_TEMPLATES, formatChineseDateHeader } from '../constants';
 
 export default function HomeView({
   library, onSearch,
-  config,
 
   sidebarCollapsed,
   onExpandSidebar,
@@ -25,7 +22,6 @@ export default function HomeView({
   onCreateWhiteboard,
   onCreateFromTemplate,
   onTriggerLocalPdf,
-  onOpenSyncModal,
   onGoAllNotes,
   onOpenNote,
 }) {
@@ -35,6 +31,15 @@ export default function HomeView({
     .sort((a,b) => new Date(b.updatedAt) - new Date(a.updatedAt)).slice(0,4), [library.notes]);
 
 
+  const tablet = document.documentElement.dataset.platform === 'ipad';
+  const visits = useMemo(()=>{
+    try{return JSON.parse(localStorage.getItem('folio.visits')||'[]');}catch{return [];}
+  },[]);
+  const visitTime = new Map(visits.map(entry=>[entry.id,entry.time]));
+  const tabletRecent=[...library.notes].sort((a,b)=>
+    (visitTime.get(b.id)||0)-(visitTime.get(a.id)||0)
+    || new Date(b.updatedAt)-new Date(a.updatedAt)).slice(0,12);
+  const folderNames=new Map(library.subjects.map(folder=>[folder.id,folder.name]));
   const groups=new Map();
   for(const note of recent){
     const d=new Date(note.updatedAt);
@@ -53,10 +58,6 @@ export default function HomeView({
             </button>
           )}
         </div>
-        <button className="home-pill-btn" onClick={onOpenSyncModal}>
-          <CloudUpload size={14} strokeWidth={1.8} />
-          OneDrive 导入
-        </button>
       </div>
 
       {/* Centered Content (matches Screenshot 1) */}
@@ -77,10 +78,6 @@ export default function HomeView({
               <FileUp size={14} strokeWidth={1.8} color="var(--text-secondary)" />
               导入文件
             </button>
-            <button className="home-quick-chip" onClick={onOpenSyncModal}>
-              <CloudUpload size={14} strokeWidth={1.8} color="#3574F8" />
-              OneDrive 导入
-            </button>
             <button className="home-quick-chip" onClick={onCreateWhiteboard}>
               <Presentation size={14} strokeWidth={1.8} color="var(--text-secondary)" />
               创建白板
@@ -92,30 +89,11 @@ export default function HomeView({
           </div>
 
           <section className="local-section">
-            <h2 className="home-section-title">同步与导入</h2>
-            <div className="home-hero-card">
-              <div>
-                <h3 className="home-hero-title">从 iPad 继续记笔记</h3>
-                <p className="home-hero-desc">导入 OneDrive 中的 PDF 备份，按文件夹整理，保留本地批注。</p>
-                <div className="home-hero-actions">
-                  <button className="btn btn-primary" onClick={onOpenSyncModal}><Upload size={21}/>OneDrive 导入</button>
-                  <button className="btn btn-soft-blue" onClick={onTriggerLocalPdf}><Plus size={21}/>添加本地文件</button>
-                </div>
-              </div>
-              <button className="sync-sheet" onClick={onGoAllNotes}>
-                <b>本地笔记库</b>
-                <span><i/> {library.subjects.length} 个文件夹</span>
-                <span>已保存 <b>{library.notes.length} 份笔记</b></span>
-                <b>最近更新</b>
-                <span>{recent[0]?.title || '暂无笔记'}</span>
-              </button>
-            </div>
-            <div className="home-status-bar"><span className="home-status-accent"/>{config?.lastSyncAt?'上次导入：'+formatRelativeTime(config.lastSyncAt):'尚未导入备份'}</div>
-          </section>
-          <section className="local-section">
-            <h2 className="home-section-title">最近的笔记</h2>
+            <h2 className="home-section-title">{tablet?'最近浏览':'最近的笔记'}</h2>
             {!recent.length && <button className="home-quick-chip" onClick={onCreateBlankNote}>新建第一份笔记</button>}
-            {[...groups].map(([day,notes])=><div key={day}>
+            {tablet ? <div className="home-recent-strip" aria-label="最近浏览的文稿">
+              {tabletRecent.map(note=><RecentCard key={note.id} note={note} folder={folderNames.get(note.subjectId)} open={onOpenNote}/>)}
+            </div> : [...groups].map(([day,notes])=><div key={day}>
               <div className="day-rule">{day}</div>
               {notes.map(n=><button key={n.id} className="recent-line" onClick={()=>onOpenNote(n)}>
                 <span>{(n.isWhiteboard ?? n.title==="新白板")?<Glyph name="board" size={17}/>:<Glyph name="note" size={17}/>}</span>
@@ -151,3 +129,28 @@ export default function HomeView({
   );
 }
 
+
+function RecentCard({note,folder,open}) {
+  const [thumbnail,setThumbnail]=useState(()=>api.getThumbnailUrl(note.id,note.updatedAt));
+  const controller=useRef(null);
+  useEffect(()=>{
+    const current=new AbortController();
+    controller.current=current;
+    return ()=>current.abort();
+  },[]);
+  function recover(){
+    setThumbnail('');
+    const signal=controller.current?.signal;
+    if(signal)queueThumbnail(note,signal).then(url=>{if(url&&!signal.aborted)setThumbnail(url);}).catch(()=>{});
+  }
+  return <button className="home-recent-card" onClick={()=>open(note)}>
+    <div className="home-recent-cover">
+      {thumbnail?<img src={thumbnail} alt="" loading="lazy" onError={recover}/>:<Glyph name="note" size={28}/>}
+    </div>
+    <strong title={note.title}>{note.title}</strong>
+    <div className="home-recent-meta">
+      <time>{new Date(note.updatedAt).toLocaleDateString('zh-CN')}</time>
+      {folder&&<small>{folder}</small>}
+    </div>
+  </button>;
+}

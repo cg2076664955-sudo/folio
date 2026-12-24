@@ -1,6 +1,7 @@
 import React,{useEffect,useMemo,useState,useRef} from 'react'
 import {Search,X,ChevronDown,ChevronUp} from 'lucide-react'
-import {api,apiUrl} from '../api'
+import {api,apiUrl,deviceMode} from '../api'
+import {folioLocal} from '../folioLocal'
 import './FindText.css'
 
 let database
@@ -28,6 +29,12 @@ export async function scan(source,lang,signal){
  ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height)
  if(pdf)await source.render({canvasContext:ctx,viewport:source.getViewport({scale})}).promise
  else ctx.drawImage(source,0,0,c.width,c.height)
+ if(deviceMode()){
+  const image=c.toDataURL('image/png').split(',')[1];
+  c.width=c.height=0;
+  signal?.throwIfAborted();
+  return (await folioLocal.recognize({image,language:lang})).text;
+ }
  const body=await new Promise(r=>c.toBlob(r))
  c.width=c.height=0
  const res=await fetch(apiUrl('/api/ocr?lang='+lang),{method:'POST',headers:{'X-Folio-OCR':'1'},body,signal})

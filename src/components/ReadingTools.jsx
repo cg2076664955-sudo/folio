@@ -1,9 +1,17 @@
 import {cache,scan} from './FindText';
 import React,{useEffect,useState} from 'react';
 import {BookOpen,Download,Languages,Sparkles,X} from 'lucide-react';
-import {api,apiUrl} from '../api';
+import {api,apiUrl,deviceMode} from '../api';
+import {folioLocal} from '../folioLocal';
 import {downloadNote,getOfflineDraft} from '../offline';
 import './ReadingTools.css';
+
+function localPageSummary(text) {
+  const lines = [...new Set(text.split(/[\n。！？]+/).map(line=>line.trim()).filter(Boolean))];
+  const substantive = lines.filter(line=>line.length>=12);
+  return (substantive.length ? substantive : lines).slice(0,5)
+    .map(line=>'• '+line.slice(0,220)).join('\n');
+}
 
 export default function ReadingTools({note,doc,pdf,page,workerUrl,spread,setSpread,onSync,showToast}){
   const [panel,setPanel]=useState('');
@@ -31,8 +39,9 @@ export default function ReadingTools({note,doc,pdf,page,workerUrl,spread,setSpre
           if(data.pending===1||(!data.summary&&data.pending==null))timer=setTimeout(load,5000);
         }).catch(()=>{if(!abort.signal.aborted)summarize({unavailable:true});});
     }
-    if(panel==='overview'){summarize(null);load();}
-    if(panel==='language'){
+    const localOverview=panel==='overview' && deviceMode();
+    if(panel==='overview'){summarize(null);if(!localOverview)load();}
+    if(panel==='language'||localOverview){
       const current=doc.pages[page];
       const local=[current?.docText,current?.freeText,...(current?.textBoxes||[]).map(t=>t.text),...(current?.stickyNotes||[]).map(t=>t.text)].filter(Boolean);
       setReading(local.join('\n'));
@@ -41,10 +50,11 @@ export default function ReadingTools({note,doc,pdf,page,workerUrl,spread,setSpre
         const parts=[...local];
         const signal=abort.signal;
         async function recognize(source,id){
-          const key=note.id+':ja:'+id;
+          const language=localOverview?'zh':'ja';
+          const key=note.id+':'+language+':'+id;
           let text=await cache(key);
           if(text==null && !signal.aborted){
-            text=await scan(source,'ja',signal);
+            text=await scan(source,language,signal);
             await cache(key,text);
           }
           if(text)parts.push(text);
@@ -73,7 +83,11 @@ export default function ReadingTools({note,doc,pdf,page,workerUrl,spread,setSpre
         }catch{
           if(!signal.aborted)setStatus('部分文字读取失败，可重新打开查词面板重试');
         }finally{
-          if(!signal.aborted)setReading(parts.join('\n'));
+          if(!signal.aborted){
+            const text=parts.join('\n');
+            setReading(text);
+            if(localOverview) summarize({summary:localPageSummary(text),pending:0});
+          }
         }
       }
       timer=setTimeout(readPage,160);
@@ -96,6 +110,11 @@ export default function ReadingTools({note,doc,pdf,page,workerUrl,spread,setSpre
     setBusy(true);
     const requested=term.trim();
     try{
+      if(deviceMode()){
+        const {found}=await folioLocal.lookup({term:requested});
+        if(!found)setOutput('本机词典未收录，可打开在线词典。');
+        return;
+      }
       const r=await fetch(apiUrl('/api/japanese'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({term:requested})});
       setOutput((await r.json()).definition||'本地模型不可用，可在词典中查阅读音及释义。');
     }catch{setOutput('本地查询暂不可用。');}
