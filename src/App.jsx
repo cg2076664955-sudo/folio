@@ -1,7 +1,10 @@
+import OneDriveDeviceSync from './components/OneDriveDeviceSync';
+import {migrateDeviceLibrary} from './deviceLibrary';
+import {deviceMode} from './api';
 import BrowserPane from './components/BrowserPane'
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Copy, Folder, FolderInput, Loader2, Pencil, SquareCheck, Trash2, X } from 'lucide-react';
-import { api, getServerUrl, isCapacitor, setServerUrl } from './api';
+import { api, getServerUrl, isCapacitor } from './api';
 import { SUBJECT_COLORS } from './constants';
 import Sidebar from './components/Sidebar';
 import HomeView from './components/HomeView';
@@ -30,7 +33,7 @@ function applyAppearance(fontFamily, fontScale) {
 export default function App() {
   const [library, setLibrary] = useState({ dividers: [], subjects: [], notes: [] });
   const [config, setConfig] = useState({ oneDrivePath: '', theme: 'light', lastSyncAt: null });
-  const [loading, setLoading] = useState(() => !(isCapacitor() && !getServerUrl()));
+  const [loading, setLoading] = useState(() => !(isCapacitor() && !deviceMode()));
 
   const [browser,setBrowser]=useState(false)
   const previousSidebar=useRef(false)
@@ -49,6 +52,7 @@ export default function App() {
   const [activeNote, setActiveNote] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
 
+  const [showDeviceSync, setShowDeviceSync] = useState(false);
   const [showSyncModal, setShowSyncModal] = useState(false);
   const [showFontModal, setShowFontModal] = useState(false);
   const [confirmState, setConfirmState] = useState(null); // { title, message, confirmText, onConfirm }
@@ -70,7 +74,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (isCapacitor() && !getServerUrl()) {
+    if (isCapacitor() && !deviceMode()) {
       setNeedServer(true);
       setLoading(false);
       return;
@@ -102,38 +106,30 @@ export default function App() {
   }, [showToast]);
 
   const [drive,setDrive]=useState(null);
-  const [needServer, setNeedServer] = useState(() => isCapacitor() && !getServerUrl());
+  const [needServer, setNeedServer] = useState(() => isCapacitor() && !deviceMode());
   const [serverDraft, setServerDraft] = useState(() => getServerUrl() || 'http://192.168.1.');
   const [serverErr, setServerErr] = useState('');
   const [connecting, setConnecting] = useState(false);
 
   async function handleConnectServer(e) {
     e?.preventDefault?.();
-    const cleaned = serverDraft.trim().replace(/\/+$/, '');
-    if (!/^https?:\/\//i.test(cleaned)) {
-      setServerErr('请输入以 http:// 或 https:// 开头的地址');
+    const address = serverDraft.trim().replace(/\/+$/, '');
+    if (!/^https?:\/\//i.test(address)) {
+      setServerErr('请输入电脑的局域网地址');
       return;
     }
     setConnecting(true);
-    setServerErr('');
     try {
-      const res = await fetch(`${cleaned}/api/health`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setServerUrl(cleaned);
-      setNeedServer(false);
-      setLoading(true);
-      const [cfg, lib] = await Promise.all([api.getConfig(), api.getLibrary()]);
-      setConfig(cfg);
-      setLibrary(lib);
-      document.documentElement.setAttribute('data-theme', cfg.theme || 'light');
-      applyAppearance(cfg.fontFamily || 'Noto Sans SC', cfg.fontScale || 100);
-    } catch (err) {
-      setServerErr(`连接失败：${err.message}（请确认电脑已运行 Start-Folio-LAN.bat 且处于同一 Wi-Fi）`);
+      await migrateDeviceLibrary(address,(done,total)=>setServerErr('已迁移 ' + done + ' / ' + total + ' 份文稿'));
+      localStorage.setItem('folio.deviceMode','on');
+      location.reload();
+    } catch (error) {
+      setServerErr('迁移中断：' + error.message);
     } finally {
       setConnecting(false);
-      setLoading(false);
     }
   }
+
   const activeId=useRef(null);
   activeId.current=activeNote?.id;
   useEffect(()=>{
@@ -477,8 +473,8 @@ export default function App() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <img src="/folio-jelly-128.png" width={36} height={36} alt="" />
             <div>
-              <div style={{ fontSize: 20, fontWeight: 750 }}>连接到电脑版 Folio</div>
-              <div style={{ fontSize: 13, color: '#6b7280' }}>先在 Windows 运行 Start-Folio-LAN.bat</div>
+              <div style={{ fontSize: 20, fontWeight: 750 }}>迁移文稿到此 iPad</div>
+              <div style={{ fontSize: 13, color: '#6b7280' }}>首次迁移时让电脑和 iPad 接入同一 Wi‑Fi</div>
             </div>
           </div>
           <input
@@ -491,6 +487,10 @@ export default function App() {
             style={{ width: '100%', padding: '12px 14px', borderRadius: 12, border: '1px solid #d8dde6', fontSize: 15, outlineColor: '#4676fa' }}
           />
           {serverErr && <div style={{ fontSize: 13, color: '#dc2626', lineHeight: 1.5 }}>{serverErr}</div>}
+          <button className="btn" type="button" disabled={connecting} onClick={() => {
+            localStorage.setItem('folio.deviceMode','on');
+            location.reload();
+          }}>使用空白本地文稿库</button>
           <button type="submit" disabled={connecting} style={{ height: 44, border: 0, borderRadius: 12, background: '#4676fa', color: '#fff', fontSize: 15, fontWeight: 600, cursor: 'pointer' }}>
             {connecting ? '正在连接…' : '连接并打开笔记库'}
           </button>
@@ -560,7 +560,7 @@ export default function App() {
               docMode: true,
             })
           }
-          onOpenSyncModal={() => setShowSyncModal(true)}
+          onOpenSyncModal={() => deviceMode() ? setShowDeviceSync(true) : setShowSyncModal(true)}
           onOpenFontModal={() => setShowFontModal(true)}
           onOpenCreateFolder={() =>
             setFolderModal({
@@ -642,7 +642,7 @@ export default function App() {
             }
             onCreateFromTemplate={handleCreateNoteFromTemplate}
             onTriggerLocalPdf={() => pdfInputRef.current?.click()}
-            onOpenSyncModal={() => setShowSyncModal(true)}
+            onOpenSyncModal={() => deviceMode() ? setShowDeviceSync(true) : setShowSyncModal(true)}
             onGoAllNotes={() => setActiveView({ type: 'all' })}
             onOpenNote={handleOpenNote}
           />
@@ -669,7 +669,7 @@ export default function App() {
           }
             onTriggerLocalPdf={() => pdfInputRef.current?.click()}
             onImportPdfFiles={handleImportPdfFiles}
-            onOpenSyncModal={() => setShowSyncModal(true)}
+            onOpenSyncModal={() => deviceMode() ? setShowDeviceSync(true) : setShowSyncModal(true)}
             onToggleStar={handleToggleStar}
             onOpenContextMenu={openContextMenu}
           />
@@ -779,8 +779,13 @@ export default function App() {
       )}
 
       {/* OneDrive Sync Modal */}
+      {showDeviceSync && <OneDriveDeviceSync onClose={() => setShowDeviceSync(false)} onRefresh={refreshLibrary} />}
       {showSyncModal && (
         <OneDriveSyncModal drive={drive}
+          onOpenDeviceSync={activeNote ? undefined : () => {
+            setShowSyncModal(false);
+            setShowDeviceSync(true);
+          }}
           config={config}
           onClose={() => setShowSyncModal(false)}
           onSynced={(res) => {

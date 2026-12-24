@@ -49,6 +49,12 @@ export default function PageCanvas({
   const inkCanvasRef = useRef(null);
   const [isVisible, setIsVisible] = useState(pageIndex < 3);
 
+  const [rasterZoom, setRasterZoom] = useState(zoom);
+  useEffect(() => {
+    const timer = setTimeout(() => setRasterZoom(zoom), 120);
+    return () => clearTimeout(timer);
+  }, [zoom]);
+
   const drawingRef = useRef(null);
   const activeTouchesRef = useRef(new Set());
   const [lassoRect, setLassoRect] = useState(null);
@@ -64,8 +70,8 @@ export default function PageCanvas({
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
+          setIsVisible(entry.isIntersecting);
           if (entry.isIntersecting) {
-            setIsVisible(true);
             if (entry.intersectionRatio >= 0.3 && onVisible) {
               onVisible(pageIndex);
             }
@@ -87,7 +93,7 @@ export default function PageCanvas({
     let renderTask = null;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const pixelRatio = Math.max(1.2, zoom * dpr);
+    const pixelRatio = Math.min(4096 / Math.max(width, height), Math.max(1, rasterZoom * dpr));
     canvas.width = Math.round(width * pixelRatio);
     canvas.height = Math.round(height * pixelRatio);
 
@@ -143,7 +149,7 @@ export default function PageCanvas({
     pdfDoc,
     width,
     height,
-    zoom,
+    rasterZoom,
     pageIndex,
     onCaptureThumbnail,
   ]);

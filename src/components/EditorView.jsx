@@ -7,7 +7,7 @@ import FindText from './FindText';
 import {ColorMenu} from './RoundMenus'
 import ToolHints from './ToolHints';
 import Glyph from './Glyph';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
@@ -176,6 +176,12 @@ export default function EditorView({ toggleBrowser,
     return ()=>observer.disconnect();
   },[spread,pdfDoc]);
   const imageInputRef = useRef(null);
+  const pinchScroll = useRef(null);
+  useLayoutEffect(() => {
+    if (!pinchScroll.current) return;
+    scrollRef.current?.scrollTo({...pinchScroll.current, behavior:'instant'});
+    pinchScroll.current = null;
+  }, [zoom]);
   const zoomRef = useRef(zoom);
   const undoRef = useRef(null);
   const redoRef = useRef(null);
@@ -737,6 +743,8 @@ export default function EditorView({ toggleBrowser,
     const el = scrollRef.current;
     if (!el) return;
     let gesture = null;
+    let frame = 0;
+    let pending = null;
 
     function getMetrics(touches) {
       const n = touches.length;
@@ -805,15 +813,29 @@ export default function EditorView({ toggleBrowser,
           const curAnchorX = mx - rect.left;
           const curAnchorY = my - rect.top;
 
-          setZoom(nextZoom);
-          requestAnimationFrame(() => {
-            el.scrollLeft = (gesture.sl0 + anchorX) * ratio - curAnchorX;
-            el.scrollTop = (gesture.st0 + anchorY) * ratio - curAnchorY;
-          });
+          pending = {
+            zoom: nextZoom,
+            left: (gesture.sl0 + anchorX) * ratio - curAnchorX,
+            top: (gesture.st0 + anchorY) * ratio - curAnchorY,
+          };
+          if (!frame) frame = requestAnimationFrame(applyGesture);
         }
       }
       gesture.lastMx = mx;
       gesture.lastMy = my;
+    }
+
+    function applyGesture() {
+      frame = 0;
+      if (!pending) return;
+      const { zoom: nextZoom, left, top } = pending;
+      pending = null;
+      if (nextZoom === zoomRef.current) {
+        el.scrollTo({left, top, behavior:'instant'});
+      } else {
+        pinchScroll.current = {left, top};
+        setZoom(nextZoom);
+      }
     }
 
     function onTouchEnd(e) {
@@ -843,6 +865,8 @@ export default function EditorView({ toggleBrowser,
     el.addEventListener('touchend', onTouchEnd, { passive: true });
     el.addEventListener('touchcancel', onTouchEnd, { passive: true });
     return () => {
+      cancelAnimationFrame(frame);
+      pinchScroll.current = null;
       el.removeEventListener('touchstart', onTouchStart);
       el.removeEventListener('touchmove', onTouchMove);
       el.removeEventListener('touchend', onTouchEnd);

@@ -11,7 +11,7 @@ import {
 import { api } from '../api';
 import { formatRelativeTime } from '../constants';
 
-export default function OneDriveSyncModal({ drive, config, onClose, onSynced, showToast }) {
+export default function OneDriveSyncModal({ drive, config, onClose, onSynced, showToast, onOpenDeviceSync }) {
   const [folderPath, setFolderPath] = useState(config?.oneDrivePath || '');
   const [updateMode, setUpdateMode] = useState('preserve_annotations');
   const [preview, setPreview] = useState(null);
@@ -109,6 +109,7 @@ export default function OneDriveSyncModal({ drive, config, onClose, onSynced, sh
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
+          {onOpenDeviceSync && <button className="btn btn-soft-gray" onClick={onOpenDeviceSync}>双向同步</button>}
           <h3 className="modal-title">
             <CloudDownload size={18} color="#3574F8" />
             OneDrive 导入
