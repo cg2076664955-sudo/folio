@@ -1,0 +1,13 @@
+{
+  "appId": "com.folio.notes",
+  "appName": "Folio",
+  "webDir": "dist",
+  "ios": {
+    "contentInset": "automatic",
+    "backgroundColor": "#f2f7f8"
+  },
+  "server": {
+    "cleartext": true,
+    "allowNavigation": ["*"]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "name": "folio",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "start": "node server/index.mjs",
+    "desktop": "electron ."
+  },
+  "dependencies": {
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/ios": "^9.2.1",
+    "@napi-rs/canvas": "^0.1.100",
+    "lucide-react": "^0.469.0",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^4.10.38",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^45.8.2",
+    "vite": "^6.0.7"
+  }
+}

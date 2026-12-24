@@ -1,0 +1,22 @@
+# User notes, PDFs, local config, and SQLite OCR index (never commit!)
+data/
+
+# Dependencies & build outputs
+node_modules/
+dist/
+*.ipa
+
+# iOS / Xcode build artifacts
+ios/App/build/
+ios/App/Pods/
+ios/App/App.xcworkspace/xcuserdata/
+ios/App/App.xcodeproj/xcuserdata/
+ios/App/App.xcodeproj/project.xcworkspace/xcuserdata/
+DerivedData/
+
+# Logs, env & OS clutter
+*.log
+.env
+.env.*
+.DS_Store
+Thumbs.db
