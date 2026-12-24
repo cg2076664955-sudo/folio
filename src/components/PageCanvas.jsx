@@ -47,6 +47,7 @@ export default function PageCanvas({
   const [isVisible, setIsVisible] = useState(pageIndex < 3);
 
   const drawingRef = useRef(null);
+  const activeTouchesRef = useRef(new Set());
   const [lassoRect, setLassoRect] = useState(null);
 
   const width = Number(page.width) || 612;
@@ -119,7 +120,7 @@ export default function PageCanvas({
       }
     }
 
-    return () => {
+  return () => {
       cancelled = true;
       if (renderTask?.cancel) {
         try {
@@ -236,6 +237,16 @@ export default function PageCanvas({
 
   function handleCanvasPointerDown(e) {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (e.pointerType === 'touch') {
+      activeTouchesRef.current.add(e.pointerId);
+      if (activeTouchesRef.current.size >= 2) {
+        if (drawingRef.current && ['draw', 'shape', 'lasso'].includes(drawingRef.current.mode)) {
+          drawingRef.current = null;
+          paintInk();
+        }
+        return;
+      }
+    }
     const pt = getLogicalPoint(e);
 
     if (activeTool === 'pen' || activeTool === 'highlighter') {
@@ -480,6 +491,9 @@ export default function PageCanvas({
   }
 
   function handleCanvasPointerUp(e) {
+    if (e?.pointerType === 'touch') {
+      activeTouchesRef.current.delete(e.pointerId);
+    }
     const state = drawingRef.current;
     if (!state) return;
     drawingRef.current = null;
@@ -517,7 +531,7 @@ export default function PageCanvas({
             const b = getShapeBounds(sh);
             const cx = (b.minX + b.maxX) / 2;
             const cy = (b.minY + b.maxY) / 2;
-            return (
+          return (
               pointInPolygon(cx, cy, poly) ||
               pointInPolygon(b.minX, b.minY, poly) ||
               pointInPolygon(b.maxX, b.maxY, poly)
@@ -633,6 +647,20 @@ export default function PageCanvas({
     activeTool !== 'eraser' &&
     activeTool !== 'shape';
 
+  function handleCanvasPointerCancel(e) {
+    if (e?.pointerType === 'touch') {
+      activeTouchesRef.current.delete(e.pointerId);
+    }
+    const state = drawingRef.current;
+    if (!state) return;
+    if (['draw', 'shape', 'lasso'].includes(state.mode)) {
+      drawingRef.current = null;
+      paintInk();
+      return;
+    }
+    handleCanvasPointerUp(e);
+  }
+
   return (
     <div
       ref={containerRef}
@@ -660,7 +688,7 @@ export default function PageCanvas({
         onPointerDown={handleCanvasPointerDown}
         onPointerMove={handleCanvasPointerMove}
         onPointerUp={handleCanvasPointerUp}
-        onPointerCancel={handleCanvasPointerUp}
+        onPointerCancel={handleCanvasPointerCancel}
       />
 
       <div className="page-layer-overlay">
@@ -669,7 +697,7 @@ export default function PageCanvas({
             selection?.pageIndex === pageIndex &&
             selection.kind === 'image' &&
             selection.ids.includes(img.id);
-          return (
+        return (
             <div
               key={img.id}
               className={`ann-image ${isSel ? 'selected' : ''}`}
@@ -712,7 +740,7 @@ export default function PageCanvas({
             selection?.pageIndex === pageIndex &&
             selection.kind === 'text' &&
             selection.ids.includes(tb.id);
-          return (
+        return (
             <div
               key={tb.id}
               className={`ann-textbox ${isSel ? 'selected' : ''}`}
@@ -791,7 +819,7 @@ export default function PageCanvas({
             selection.kind === 'sticky' &&
             selection.ids.includes(sn.id);
           const palette = STICKY_COLORS.find((c) => c.id === sn.color) || STICKY_COLORS[0];
-          return (
+        return (
             <StickyCard key={sn.id} note={sn} selected={isSel} zoom={zoom} enabled={overlayPointerActive} palette={palette}
               select={()=>onSelect({pageIndex,kind:'sticky',ids:[sn.id]})}
               patch={p=>updateOverlayItem('sticky',sn.id,p,true)}

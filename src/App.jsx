@@ -24,7 +24,7 @@ function applyAppearance(fontFamily, fontScale) {
 export default function App() {
   const [library, setLibrary] = useState({ dividers: [], subjects: [], notes: [] });
   const [config, setConfig] = useState({ oneDrivePath: '', theme: 'light', lastSyncAt: null });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !(isCapacitor() && !getServerUrl()));
 
   const [browser,setBrowser]=useState(false)
   const previousSidebar=useRef(false)
@@ -59,6 +59,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (isCapacitor() && !getServerUrl()) {
+      setNeedServer(true);
+      setLoading(false);
+      return;
+    }
     async function init() {
       try {
         const [cfg, lib] = await Promise.all([api.getConfig(), api.getLibrary()]);

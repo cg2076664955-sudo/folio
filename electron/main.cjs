@@ -33,6 +33,7 @@ async function ensureServer() {
 
   serverProc = spawn('node', [path.join(ROOT_DIR, 'server', 'index.mjs')], {
     cwd: ROOT_DIR,
+    env: { ...process.env, FOLIO_HOST: '0.0.0.0' },
     windowsHide: true,
     stdio: 'ignore',
   });

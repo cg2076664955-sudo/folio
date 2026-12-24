@@ -26,13 +26,27 @@ export function apiUrl(path) {
 }
 
 async function requestJson(url, options = {}) {
-  const res = await fetch(apiUrl(url), {
-    ...options,
-    headers: {
-      ...(options.body && typeof options.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
-      ...(options.headers || {}),
-    },
-  });
+  const controller = !options.signal && typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutMs = isCapacitor() ? 8000 : 30000;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  let res;
+  try {
+    res = await fetch(apiUrl(url), {
+      ...options,
+      signal: options.signal || controller?.signal,
+      headers: {
+        ...(options.body && typeof options.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
+        ...(options.headers || {}),
+      },
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error('连接超时，请确认电脑已启动 Folio 后台服务且处于同一 Wi-Fi');
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
   const text = await res.text();
   let data = null;
   if (text) {

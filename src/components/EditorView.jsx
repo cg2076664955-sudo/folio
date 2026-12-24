@@ -158,8 +158,14 @@ export default function EditorView({ toggleBrowser,
   const thumbCapturedRef = useRef(false);
   const scrollRef = useRef(null);
   const imageInputRef = useRef(null);
+  const zoomRef = useRef(zoom);
+  const undoRef = useRef(null);
+  const redoRef = useRef(null);
+  const showToastRef = useRef(showToast);
 
   docRef.current = doc;
+  zoomRef.current = zoom;
+  showToastRef.current = showToast;
 
   useEffect(() => {
     setTitle(note.title);
@@ -604,6 +610,121 @@ export default function EditorView({ toggleBrowser,
     },150)
     return ()=>clearTimeout(timer)
   },[loading,doc,note.id,note.searchPage])
+  undoRef.current = handleUndo;
+  redoRef.current = handleRedo;
+
+  // iPad multi-touch gestures: pinch-to-zoom, 2-finger pan, 2-finger tap undo, 3-finger tap redo
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    let gesture = null;
+
+    function getMetrics(touches) {
+      const n = touches.length;
+      let sx = 0;
+      let sy = 0;
+      for (let i = 0; i < n; i++) {
+        sx += touches[i].clientX;
+        sy += touches[i].clientY;
+      }
+      const mx = sx / n;
+      const my = sy / n;
+      const dist = n >= 2
+        ? Math.hypot(touches[1].clientX - touches[0].clientX, touches[1].clientY - touches[0].clientY)
+        : 0;
+      return { mx, my, dist };
+    }
+
+    function onTouchStart(e) {
+      if (e.touches.length < 2) return;
+      const { mx, my, dist } = getMetrics(e.touches);
+      if (e.touches.length === 2) {
+        gesture = {
+          maxCount: 2,
+          startTime: Date.now(),
+          mx0: mx,
+          my0: my,
+          lastMx: mx,
+          lastMy: my,
+          dist0: dist || 1,
+          zoom0: zoomRef.current,
+          sl0: el.scrollLeft,
+          st0: el.scrollTop,
+          maxMove: 0,
+        };
+      } else if (e.touches.length >= 3) {
+        gesture = {
+          ...(gesture || { startTime: Date.now(), mx0: mx, my0: my, maxMove: 0 }),
+          maxCount: Math.max(gesture?.maxCount || 0, e.touches.length),
+          lastMx: mx,
+          lastMy: my,
+        };
+      }
+    }
+
+    function onTouchMove(e) {
+      if (!gesture || e.touches.length < 2) return;
+      e.preventDefault();
+      const { mx, my, dist } = getMetrics(e.touches);
+      const move = Math.hypot(mx - gesture.mx0, my - gesture.my0);
+      if (move > gesture.maxMove) gesture.maxMove = move;
+      if (e.touches.length === 2 && dist > 0) {
+        const distMove = Math.abs(dist - gesture.dist0);
+        if (distMove > gesture.maxMove) gesture.maxMove = distMove;
+
+        if (gesture.maxCount === 2 && (distMove > 8 || move > 8)) {
+          const nextZoom = Math.max(0.5, Math.min(3, Number((gesture.zoom0 * (dist / gesture.dist0)).toFixed(2))));
+          const ratio = nextZoom / gesture.zoom0;
+          const rect = el.getBoundingClientRect();
+          const anchorX = gesture.mx0 - rect.left;
+          const anchorY = gesture.my0 - rect.top;
+          const curAnchorX = mx - rect.left;
+          const curAnchorY = my - rect.top;
+
+          setZoom(nextZoom);
+          requestAnimationFrame(() => {
+            el.scrollLeft = (gesture.sl0 + anchorX) * ratio - curAnchorX;
+            el.scrollTop = (gesture.st0 + anchorY) * ratio - curAnchorY;
+          });
+        }
+      }
+      gesture.lastMx = mx;
+      gesture.lastMy = my;
+    }
+
+    function onTouchEnd(e) {
+      if (!gesture) return;
+      if (e.touches.length > 0) return;
+      const elapsed = Date.now() - gesture.startTime;
+      const { maxCount, maxMove } = gesture;
+      gesture = null;
+      if (elapsed < 280 && maxMove < 16) {
+        if (maxCount === 2) {
+          if (undoStackRef.current.length > 0) {
+            undoRef.current?.();
+            showToastRef.current?.('已撤销');
+          }
+        } else if (maxCount >= 3) {
+          if (redoStackRef.current.length > 0) {
+            redoRef.current?.();
+            showToastRef.current?.('已重做');
+          }
+        }
+      }
+    }
+
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, [loading, isDocMode]);
+
   function handleJumpToPage(idx) {
     setActivePageIndex(idx);
     const el = scrollRef.current?.querySelector(`[data-page-index="${idx}"]`);
@@ -1388,7 +1509,7 @@ export default function EditorView({ toggleBrowser,
           <button
             className="btn-icon"
             style={{ width: 30, height: 30 }}
-            onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.15).toFixed(2))))}
+            onClick={() => setZoom((z) => Math.min(3, Number((z + 0.15).toFixed(2))))}
             title="放大"
           >
             <Plus size={16} strokeWidth={1.9} />
