@@ -1,3 +1,5 @@
+import {deviceRequest, deviceFileUrl} from './deviceLibrary';
+export const deviceMode = () => isCapacitor() && localStorage.getItem('folio.deviceMode') === 'on';
 export function isCapacitor() {
   return typeof window !== 'undefined' && (window.location?.protocol === 'capacitor:' || Boolean(window.Capacitor?.isNativePlatform?.()));
 }
@@ -21,11 +23,13 @@ export function setServerUrl(url) {
 }
 
 export function apiUrl(path) {
+  if (deviceMode() && /^\/api\/notes\/[^/]+\/(?:assets\/|source\.pdf|thumbnail\.png)/.test(path)) return deviceFileUrl(path.split('?')[0]);
   const base = getServerUrl();
   return base ? `${base}${path}` : path;
 }
 
 async function requestJson(url, options = {}) {
+  if (deviceMode()) return deviceRequest(url, options);
   const controller = !options.signal && typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timeoutMs = isCapacitor() ? 8000 : 30000;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
