@@ -1,3 +1,4 @@
+import {handleDeviceSync} from './device-sync.mjs';
 import {fork} from 'node:child_process';
 import {recognize} from './ocr.mjs';
 import http from 'node:http';
@@ -669,6 +670,11 @@ async function checkDrive(){
 async function handleApi(req, res, urlObj) {
   const method = req.method || 'GET';
   const pathname = urlObj.pathname;
+  if (pathname.startsWith('/api/device-sync/')) {
+    return handleDeviceSync(req,res,urlObj,{
+      getLibrary,getNoteDir,readRawBody,writeJsonAtomic,libraryPath:LIBRARY_PATH,sendJson,
+    });
+  }
 
   if(method==='POST' && pathname==='/api/ocr'){
     if(req.headers['x-folio-ocr']!=='1'||!['zh','ja'].includes(urlObj.searchParams.get('lang')))return sendError(res,400,'无效请求');
