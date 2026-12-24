@@ -17,8 +17,14 @@ function applyAppearance(fontFamily, fontScale) {
     '--font-sans',
     `"${fam}", "Noto Sans SC", "Segoe UI Variable Text", "Microsoft YaHei", sans-serif`
   );
-  const scale = Number(fontScale) || 100;
-  document.documentElement.style.zoom = `${scale / 100}`;
+  const isTouchTablet = isCapacitor() || (typeof window !== 'undefined' && navigator.maxTouchPoints > 1 && /iPad|Macintosh/i.test(navigator.userAgent));
+  if (isTouchTablet) {
+    document.documentElement.dataset.platform = 'ipad';
+    document.documentElement.style.zoom = '1';
+  } else {
+    const scale = Number(fontScale) || 100;
+    document.documentElement.style.zoom = `${scale / 100}`;
+  }
 }
 
 export default function App() {

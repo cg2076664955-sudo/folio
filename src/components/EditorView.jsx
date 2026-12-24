@@ -613,6 +613,112 @@ export default function EditorView({ toggleBrowser,
   undoRef.current = handleUndo;
   redoRef.current = handleRedo;
 
+  function handleJumpToPage(idx) {
+    setActivePageIndex(idx);
+    const el = scrollRef.current?.querySelector(`[data-page-index="${idx}"]`);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function handleInsertPage(index, template) {
+    const prev = docRef.current;
+    if (!prev) return;
+    const refPage = prev.pages[Math.max(0, Math.min(index - 1, prev.pages.length - 1))];
+    const newPage = {
+      id: createClientId('pg'),
+      type: 'blank',
+      width: refPage?.width || 612,
+      height: refPage?.height || 792,
+      paperType: template.paperType || 'lined',
+      paperColor: template.paperColor || '#FFFFFF',
+      lineSpacing: template.lineSpacing || 28,
+      strokes: [],
+      shapes: [],
+      textBoxes: [],
+      stickyNotes: [],
+      images: [],
+    };
+    const pages = [...prev.pages];
+    pages.splice(index, 0, newPage);
+    applyDocChange({ ...prev, pages });
+    setTimeout(() => handleJumpToPage(index), 80);
+    showToast('已插入新页面');
+  }
+
+  function handleDeletePage(idx) {
+    const prev = docRef.current;
+    if (!prev || prev.pages.length <= 1) return;
+    onRequestConfirm({
+      title: `删除第 ${idx + 1} 页？`,
+      message: '删除后该页上的手写笔迹和批注将一并移除。',
+      confirmText: '删除',
+      onConfirm: () => {
+        const curDoc = docRef.current;
+        if (!curDoc || curDoc.pages.length <= 1) return;
+        const pages = curDoc.pages.filter((_, i) => i !== idx);
+        applyDocChange({ ...curDoc, pages });
+        setActivePageIndex((cur) => Math.max(0, Math.min(cur, pages.length - 1)));
+        setSelection(null);
+      },
+    });
+  }
+
+  function handleMovePage(from, to) {
+    const prev = docRef.current;
+    if (!prev || to < 0 || to >= prev.pages.length) return;
+    const pages = [...prev.pages];
+    const [moved] = pages.splice(from, 1);
+    pages.splice(to, 0, moved);
+    applyDocChange({ ...prev, pages });
+    setActivePageIndex(to);
+  }
+
+  function handleDuplicatePage(idx) {
+    const prev = docRef.current;
+    if (!prev) return;
+    const copy = JSON.parse(JSON.stringify(prev.pages[idx]));
+    copy.id = createClientId('pg');
+    const pages = [...prev.pages];
+    pages.splice(idx + 1, 0, copy);
+    applyDocChange({ ...prev, pages });
+    setTimeout(() => handleJumpToPage(idx + 1), 80);
+  }
+
+  function handleChangePageTemplate(idx, template) {
+    const prev = docRef.current;
+    if (!prev) return;
+    const target = prev.pages[idx];
+    if (!target || target.type !== 'blank') return;
+    handleCommitPage(idx, {
+      ...target,
+      paperType: template.paperType,
+      paperColor: template.paperColor,
+    });
+  }
+
+  function selectTool(toolId) {
+    if (toolId === 'pen' || toolId === 'highlighter' || toolId === 'eraser') {
+      setLastTrailingTool(toolId);
+      if (activeTool === toolId) {
+        setOpenPopover((p) => (p === toolId ? null : toolId));
+      } else {
+        setActiveTool(toolId);
+        setOpenPopover(null);
+      }
+    } else {
+      setActiveTool(toolId);
+      setOpenPopover(null);
+    }
+    if (toolId !== 'lasso' && toolId !== 'select' && !(toolId==='sticky'&&selection?.kind==='sticky')) setSelection(null);
+  }
+
+  const firstPage = doc?.pages?.[0];
+  const isDocMode = Boolean(!note.hasSourcePdf && doc?.docMode && doc?.pages?.length === 1);
+  const isWhiteboardMode =
+    !note.hasSourcePdf &&
+    !isDocMode &&
+    doc?.pages?.length === 1 &&
+    (note.isWhiteboard || doc?.isWhiteboard || firstPage?.paperType === 'dotted');
+
   // iPad multi-touch gestures: pinch-to-zoom, 2-finger pan, 2-finger tap undo, 3-finger tap redo
   useEffect(() => {
     const el = scrollRef.current;
@@ -724,112 +830,6 @@ export default function EditorView({ toggleBrowser,
       el.removeEventListener('touchcancel', onTouchEnd);
     };
   }, [loading, isDocMode]);
-
-  function handleJumpToPage(idx) {
-    setActivePageIndex(idx);
-    const el = scrollRef.current?.querySelector(`[data-page-index="${idx}"]`);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
-  function handleInsertPage(index, template) {
-    const prev = docRef.current;
-    if (!prev) return;
-    const refPage = prev.pages[Math.max(0, Math.min(index - 1, prev.pages.length - 1))];
-    const newPage = {
-      id: createClientId('pg'),
-      type: 'blank',
-      width: refPage?.width || 612,
-      height: refPage?.height || 792,
-      paperType: template.paperType || 'lined',
-      paperColor: template.paperColor || '#FFFFFF',
-      lineSpacing: template.lineSpacing || 28,
-      strokes: [],
-      shapes: [],
-      textBoxes: [],
-      stickyNotes: [],
-      images: [],
-    };
-    const pages = [...prev.pages];
-    pages.splice(index, 0, newPage);
-    applyDocChange({ ...prev, pages });
-    setTimeout(() => handleJumpToPage(index), 80);
-    showToast('已插入新页面');
-  }
-
-  function handleDeletePage(idx) {
-    const prev = docRef.current;
-    if (!prev || prev.pages.length <= 1) return;
-    onRequestConfirm({
-      title: `删除第 ${idx + 1} 页？`,
-      message: '删除后该页上的手写笔迹和批注将一并移除。',
-      confirmText: '删除',
-      onConfirm: () => {
-        const curDoc = docRef.current;
-        if (!curDoc || curDoc.pages.length <= 1) return;
-        const pages = curDoc.pages.filter((_, i) => i !== idx);
-        applyDocChange({ ...curDoc, pages });
-        setActivePageIndex((cur) => Math.max(0, Math.min(cur, pages.length - 1)));
-        setSelection(null);
-      },
-    });
-  }
-
-  function handleMovePage(from, to) {
-    const prev = docRef.current;
-    if (!prev || to < 0 || to >= prev.pages.length) return;
-    const pages = [...prev.pages];
-    const [moved] = pages.splice(from, 1);
-    pages.splice(to, 0, moved);
-    applyDocChange({ ...prev, pages });
-    setActivePageIndex(to);
-  }
-
-  function handleDuplicatePage(idx) {
-    const prev = docRef.current;
-    if (!prev) return;
-    const copy = JSON.parse(JSON.stringify(prev.pages[idx]));
-    copy.id = createClientId('pg');
-    const pages = [...prev.pages];
-    pages.splice(idx + 1, 0, copy);
-    applyDocChange({ ...prev, pages });
-    setTimeout(() => handleJumpToPage(idx + 1), 80);
-  }
-
-  function handleChangePageTemplate(idx, template) {
-    const prev = docRef.current;
-    if (!prev) return;
-    const target = prev.pages[idx];
-    if (!target || target.type !== 'blank') return;
-    handleCommitPage(idx, {
-      ...target,
-      paperType: template.paperType,
-      paperColor: template.paperColor,
-    });
-  }
-
-  function selectTool(toolId) {
-    if (toolId === 'pen' || toolId === 'highlighter' || toolId === 'eraser') {
-      setLastTrailingTool(toolId);
-      if (activeTool === toolId) {
-        setOpenPopover((p) => (p === toolId ? null : toolId));
-      } else {
-        setActiveTool(toolId);
-        setOpenPopover(null);
-      }
-    } else {
-      setActiveTool(toolId);
-      setOpenPopover(null);
-    }
-    if (toolId !== 'lasso' && toolId !== 'select' && !(toolId==='sticky'&&selection?.kind==='sticky')) setSelection(null);
-  }
-
-  const firstPage = doc?.pages?.[0];
-  const isDocMode = Boolean(!note.hasSourcePdf && doc?.docMode && doc?.pages?.length === 1);
-  const isWhiteboardMode =
-    !note.hasSourcePdf &&
-    !isDocMode &&
-    doc?.pages?.length === 1 &&
-    (note.isWhiteboard || doc?.isWhiteboard || firstPage?.paperType === 'dotted');
 
   const isDocEmpty =
     isDocMode &&
