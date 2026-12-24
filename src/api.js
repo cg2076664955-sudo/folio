@@ -57,7 +57,7 @@ async function requestJson(url, options = {}) {
     }
   }
   if (!res.ok) {
-    throw new Error(data?.error || `请求失败 (${res.status})`);
+    throw Object.assign(new Error(data?.error || `请求失败 (${res.status})`),{status:res.status});
   }
   return data;
 }
@@ -125,10 +125,10 @@ export const api = {
   },
 
   getDoc: (noteId) => requestJson(`/api/notes/${encodeURIComponent(noteId)}/doc`),
-  saveDoc: (noteId, doc) =>
+  saveDoc: (noteId, doc, offlineBase) =>
     requestJson(`/api/notes/${encodeURIComponent(noteId)}/doc`, {
       method: 'PUT',
-      body: JSON.stringify(doc),
+      body: JSON.stringify({...doc, offlineBase}),
     }),
 
   uploadAssetDataUrl: (noteId, dataUrl) =>
@@ -157,3 +157,5 @@ export const api = {
   getSourcePdfUrl: (noteId, v) =>
     apiUrl(`/api/notes/${encodeURIComponent(noteId)}/source.pdf${v ? `?v=${encodeURIComponent(v)}` : ''}`),
 };
+
+

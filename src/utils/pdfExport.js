@@ -119,7 +119,7 @@ function drawBlankPaperToPdf(outPage, page) {
   }
 }
 
-async function renderAnnotationsOverlayPng(noteId, page, fontFamily = 'Noto Sans SC') {
+export async function renderAnnotationsOverlayPng(noteId, page, fontFamily = 'Noto Sans SC', scale = 2.5) {
   const fontStack = `"${fontFamily}", "Noto Sans SC", "Microsoft YaHei", sans-serif`;
   const hasAnnotations =
     Boolean(page.docText) ||
@@ -132,7 +132,6 @@ async function renderAnnotationsOverlayPng(noteId, page, fontFamily = 'Noto Sans
 
   const w = Number(page.width) || 612;
   const h = Number(page.height) || 792;
-  const scale = 2.5;
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(w * scale);
   canvas.height = Math.round(h * scale);

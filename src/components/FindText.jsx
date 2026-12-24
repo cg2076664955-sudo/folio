@@ -1,10 +1,10 @@
 import React,{useEffect,useMemo,useState,useRef} from 'react'
 import {Search,X,ChevronDown,ChevronUp} from 'lucide-react'
-import {api} from '../api'
+import {api,apiUrl} from '../api'
 import './FindText.css'
 
 let database
-async function cache(key,value){
+export async function cache(key,value){
  try{
   const db=await (database ||= new Promise((resolve,reject)=>{
    const r=indexedDB.open('folio-search',1)
@@ -18,7 +18,7 @@ async function cache(key,value){
   })
  }catch{return null}
 }
-async function scan(source,lang,signal){
+export async function scan(source,lang,signal){
  const c=document.createElement('canvas')
  const pdf=!!source.getViewport
  const {width,height}=pdf?source.getViewport({scale:1}):source
@@ -30,7 +30,7 @@ async function scan(source,lang,signal){
  else ctx.drawImage(source,0,0,c.width,c.height)
  const body=await new Promise(r=>c.toBlob(r))
  c.width=c.height=0
- const res=await fetch('/api/ocr?lang='+lang,{method:'POST',headers:{'X-Folio-OCR':'1'},body,signal})
+ const res=await fetch(apiUrl('/api/ocr?lang='+lang),{method:'POST',headers:{'X-Folio-OCR':'1'},body,signal})
  if(!res.ok)throw Error('OCR')
  return (await res.json()).text
 }
@@ -68,7 +68,7 @@ export default function FindText({note,doc,pdf,jump}){
      }catch{jobs.push([i,'fallback:'+pdf.fingerprints[0]+':'+doc.pdfRevision+':'+num,()=>pdf.getPage(num+1)])}
     }
     for(const name of images)jobs.push([i,'image:'+name,async()=>{
-      const img=new Image();img.src=api.getAssetUrl(note.id,name);await img.decode();return img
+      const img=new Image();img.crossOrigin='anonymous';img.src=api.getAssetUrl(note.id,name);await img.decode();return img
     }])
     if(!signal.aborted && (i%5===0||i===pages.length-1)){set({...all});update('提取文字 '+(i+1)+' / '+pages.length)}
    }
@@ -116,5 +116,7 @@ export default function FindText({note,doc,pdf,jump}){
   </section>}
  </>
 }
+
+
 
 

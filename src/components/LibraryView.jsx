@@ -1,5 +1,6 @@
+import { queueThumbnail } from '../utils/noteThumbnail';
 import {Choice} from './RoundMenus'
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   SquarePen, Presentation, ArrowDownUp, CloudDownload,
   FilePlus2,
@@ -26,12 +27,60 @@ export default function LibraryView({
   onImportPdfFiles,
   onOpenSyncModal,
   onToggleStar,
-  onOpenContextMenu,
+  onOpenContextMenu, onBatchMove, onBatchDelete, selectionRequest, consumeSelectionRequest,
 }) {
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState(() => new Set());
+  useEffect(() => {
+    setSelecting(false);
+    setSelected(new Set());
+  }, [activeView.type, activeView.id]);
+  useEffect(() => {
+    if (!selectionRequest) return;
+    setSelecting(true);
+    setSelected(previous => new Set([...previous, selectionRequest.id]));
+    consumeSelectionRequest(null);
+  }, [selectionRequest, consumeSelectionRequest]);
+
+  function toggleNote(id) {
+    setSelected(previous => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function selectionBox(note) {
+    return selecting && <input className="library-select-box" type="checkbox"
+      aria-label={'选择 ' + note.title} checked={selected.has(note.id)}
+      onClick={event => event.stopPropagation()} onChange={() => toggleNote(note.id)} />;
+  }
+
   const [sortBy, setSortBy] = useState('updatedAt');
   const [viewMode, setViewMode] = useState('grid');
   const [isDraggingPdf, setIsDraggingPdf] = useState(false);
+
   const [failedThumbs, setFailedThumbs] = useState({});
+  const [generatedThumbs, setGeneratedThumbs] = useState({});
+  const thumbnailSignal = useRef(null);
+  const thumbnailJobs = useRef(new Set());
+
+  useEffect(() => {
+    const controller = new AbortController();
+    thumbnailSignal.current = controller.signal;
+    return () => { controller.abort(); thumbnailJobs.current.clear(); };
+  }, []);
+
+  function recoverThumbnail(note, key) {
+    setFailedThumbs(previous => ({ ...previous, [key]: true }));
+    const signal = thumbnailSignal.current;
+    if (!signal || signal.aborted || thumbnailJobs.current.has(key)) return;
+    thumbnailJobs.current.add(key);
+    queueThumbnail(note, signal).then(url => {
+      if (url && !signal.aborted) setGeneratedThumbs(previous => ({ ...previous, [key]: url }));
+    }).catch(() => {});
+  }
 
   const subjectMap = useMemo(() => {
     const m = new Map();
@@ -62,6 +111,9 @@ export default function LibraryView({
     }
     return list;
   }, [library.notes, activeView, searchQuery, sortBy, subjectMap]);
+
+  const selectedNotes = filteredNotes.filter(note => selected.has(note.id));
+  const allSelected = filteredNotes.length > 0 && selectedNotes.length === filteredNotes.length;
 
   const viewTitle = useMemo(() => {
     if (activeView.type === 'unfiled') return '未归类';
@@ -112,6 +164,10 @@ export default function LibraryView({
         </div>
         <div className="library-controls">
           <h2>笔记</h2>
+          <button className="btn btn-soft-gray" aria-pressed={selecting}
+            onClick={() => { setSelecting(!selecting); setSelected(new Set()); }}>
+            {selecting ? '取消多选' : '多选'}
+          </button>
           <Choice label="排序方式" icon={<ArrowDownUp size={17}/>} value={sortBy} options={[["updatedAt","按最近修改"],["createdAt","按创建时间"],["title","按名称排序"]]} change={setSortBy}/>
 
           <div className="view-toggle">
@@ -132,6 +188,17 @@ export default function LibraryView({
           </div>
 
         </div>
+      {selecting && <div className="library-batch-bar">
+        <span aria-live="polite">已选 {selectedNotes.length} 份</span>
+        <button className="btn btn-soft-gray" disabled={!filteredNotes.length}
+          onClick={() => setSelected(new Set(allSelected ? [] : filteredNotes.map(note => note.id)))}>
+          {allSelected ? '取消全选' : '全选当前列表'}
+        </button>
+        <button className="btn btn-soft-gray" disabled={!selectedNotes.length}
+          onClick={() => onBatchMove(selectedNotes)}>移动到文件夹…</button>
+        <button className="btn library-batch-delete" disabled={!selectedNotes.length}
+          onClick={() => onBatchDelete(selectedNotes)}>删除选中</button>
+      </div>}
       <div className="library-body">
         {filteredNotes.length === 0 ? (
           <div className="empty-state">
@@ -168,22 +235,23 @@ export default function LibraryView({
             {filteredNotes.map((note) => {
               const sub = note.subjectId ? subjectMap.get(note.subjectId) : null;
               const thumbKey = `${note.id}_${note.updatedAt}`;
-              const showThumb = !failedThumbs[thumbKey];
+              const showThumb = generatedThumbs[thumbKey] || !failedThumbs[thumbKey];
               return (
                 <div
                   key={note.id}
                   className="note-card"
-                  onClick={() => onOpenNote(note)}
+                  data-batch-selected={selecting && selected.has(note.id)}
+                  onClick={() => selecting ? toggleNote(note.id) : onOpenNote(note)}
                   onContextMenu={(e) => onOpenContextMenu(e, 'note', note)}
                 >
                   <div className="note-thumb">
+                    {selectionBox(note)}
                     {showThumb ? (
                       <img
-                        src={api.getThumbnailUrl(note.id, note.updatedAt)}
+                        loading="lazy"
+                        src={generatedThumbs[thumbKey] || api.getThumbnailUrl(note.id, note.updatedAt)}
                         alt={note.title}
-                        onError={() =>
-                          setFailedThumbs((prev) => ({ ...prev, [thumbKey]: true }))
-                        }
+                        onError={() => recoverThumbnail(note, thumbKey)}
                       />
                     ) : (
                       <div
@@ -276,17 +344,18 @@ export default function LibraryView({
                 <div
                   key={note.id}
                   className="note-list-row"
-                  onClick={() => onOpenNote(note)}
+                  data-batch-selected={selecting && selected.has(note.id)}
+                  onClick={() => selecting ? toggleNote(note.id) : onOpenNote(note)}
                   onContextMenu={(e) => onOpenContextMenu(e, 'note', note)}
                 >
+                  {selectionBox(note)}
                   <div className="note-list-icon">
-                    {!failedThumbs[thumbKey] ? (
+                    {(generatedThumbs[thumbKey] || !failedThumbs[thumbKey]) ? (
                       <img
-                        src={api.getThumbnailUrl(note.id, note.updatedAt)}
+                        loading="lazy"
+                        src={generatedThumbs[thumbKey] || api.getThumbnailUrl(note.id, note.updatedAt)}
                         alt=""
-                        onError={() =>
-                          setFailedThumbs((prev) => ({ ...prev, [thumbKey]: true }))
-                        }
+                        onError={() => recoverThumbnail(note, thumbKey)}
                       />
                     ) : note.hasSourcePdf ? (
                       'PDF'

@@ -1,3 +1,4 @@
+import SearchHighlight from './SearchHighlight';
 import {Choice,ColorMenu} from './RoundMenus'
 import StickyCard from './StickyCard';
 import React, { useEffect, useRef, useState } from 'react';
@@ -39,7 +40,9 @@ export default function PageCanvas({
   onUpdatePage,
   onCommitPage,
   onCaptureThumbnail,
+  pencilInput, pencilOnly,
   onVisible,
+  searchHit,
 }) {
   const containerRef = useRef(null);
   const bgCanvasRef = useRef(null);
@@ -236,6 +239,23 @@ export default function PageCanvas({
   }
 
   function handleCanvasPointerDown(e) {
+    const input = pencilInput.current;
+    if (input.id !== null) return;
+    if (e.pointerType === 'pen' && shouldTouchNone) {
+      input.pan = null;
+      input.id = e.pointerId;
+    }
+    if (e.pointerType === 'touch' && pencilOnly && shouldTouchNone) {
+      if (!e.isPrimary) {
+        input.pan = null;
+        return;
+      }
+      const viewport = e.currentTarget.closest('.editor-canvas-scroll');
+      input.pan = { id:e.pointerId, viewport, x:e.clientX, y:e.clientY,
+        left:viewport.scrollLeft, top:viewport.scrollTop };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     if (e.pointerType === 'touch') {
       activeTouchesRef.current.add(e.pointerId);
@@ -446,15 +466,28 @@ export default function PageCanvas({
   }
 
   function handleCanvasPointerMove(e) {
+    const { id, pan } = pencilInput.current;
+    if (id !== null && id !== e.pointerId) return;
+    if (e.pointerType === 'touch' && pencilOnly && shouldTouchNone) {
+      if (pan?.id === e.pointerId) {
+        pan.viewport.scrollLeft = pan.left + pan.x - e.clientX;
+        pan.viewport.scrollTop = pan.top + pan.y - e.clientY;
+      }
+      return;
+    }
     const state = drawingRef.current;
     if (!state) return;
     const pt = getLogicalPoint(e);
 
     if (state.mode === 'draw') {
       const pts = state.stroke.points;
-      const last = pts[pts.length - 1];
-      if ((pt.x - last.x) ** 2 + (pt.y - last.y) ** 2 < 1.2) return;
-      pts.push(pt);
+      const samples = e.nativeEvent.getCoalescedEvents?.() || [];
+      for (const point of [...samples.map(getLogicalPoint), pt]) {
+        const last = pts[pts.length - 1];
+        if (Math.hypot(point.x - last.x, point.y - last.y) < (e.pointerType === 'pen' ? 0.25 : 1.1)) continue;
+        if (e.pointerType === 'pen') point.p = last.p * 0.3 + point.p * 0.7;
+        pts.push(point);
+      }
       paintInk(state.stroke);
     } else if (state.mode === 'shape') {
       let x2 = pt.x;
@@ -490,7 +523,16 @@ export default function PageCanvas({
     }
   }
 
+  function finishInput(e) {
+    const input = pencilInput.current;
+    if (input.pan?.id === e.pointerId) input.pan = null;
+    if (input.id !== null && input.id !== e.pointerId) return false;
+    if (input.id === e.pointerId) input.id = null;
+    return true;
+  }
+
   function handleCanvasPointerUp(e) {
+    if (!finishInput(e)) return;
     if (e?.pointerType === 'touch') {
       activeTouchesRef.current.delete(e.pointerId);
     }
@@ -648,6 +690,7 @@ export default function PageCanvas({
     activeTool !== 'shape';
 
   function handleCanvasPointerCancel(e) {
+    if (!finishInput(e)) return;
     if (e?.pointerType === 'touch') {
       activeTouchesRef.current.delete(e.pointerId);
     }
@@ -689,8 +732,12 @@ export default function PageCanvas({
         onPointerMove={handleCanvasPointerMove}
         onPointerUp={handleCanvasPointerUp}
         onPointerCancel={handleCanvasPointerCancel}
+        onLostPointerCapture={event => {
+          if (pencilInput.current.id === event.pointerId) handleCanvasPointerCancel(event);
+        }}
       />
 
+      <SearchHighlight hit={searchHit} pdf={pdfDoc} page={page} width={scaledW} height={scaledH} />
       <div className="page-layer-overlay">
         {(page.images || []).map((img) => {
           const isSel =

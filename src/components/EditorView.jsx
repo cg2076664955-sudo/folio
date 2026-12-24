@@ -1,3 +1,7 @@
+import useReadingPosition from './useReadingPosition';
+import useReadingPointer from './useReadingPointer';
+import ReadingTools from './ReadingTools';
+import {getOfflineDraft,storeOfflineDraft,clearOfflineDraft,cacheNoteDoc} from '../offline';
 import {Globe} from 'lucide-react'
 import FindText from './FindText';
 import {ColorMenu} from './RoundMenus'
@@ -118,9 +122,14 @@ export default function EditorView({ toggleBrowser,
   const [doc, setDoc] = useState(null);
   const [pdfDoc, setPdfDoc] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [spread,setSpread]=useState(false);
+  const offlineVersion=useRef(null);
+  const saveQueue=useRef(Promise.resolve());
   const [saveState, setSaveState] = useState('saved');
   const [exporting, setExporting] = useState(false);
 
+  const [pencilOnly, setPencilOnly] = useState(() => localStorage.getItem('folio.pencilOnly') !== 'off');
+  const pencilInput = useRef({ id: null, pan: null });
   const [activeTool, setActiveTool] = useState('pen');
   const [openPopover, setOpenPopover] = useState(null); // pen | highlighter | eraser | add | more | null
   const [recentColors, setRecentColors] = useState([]);
@@ -142,6 +151,7 @@ export default function EditorView({ toggleBrowser,
   });
 
   const [zoom, setZoom] = useState(1);
+  const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
   const [activePageIndex, setActivePageIndex] = useState(0);
   const [showPageDrawer, setShowPageDrawer] = useState(false);
   const [selection, setSelection] = useState(null);
@@ -155,8 +165,16 @@ export default function EditorView({ toggleBrowser,
   const redoStackRef = useRef([]);
   const saveTimerRef = useRef(null);
   const docRef = useRef(null);
-  const thumbCapturedRef = useRef(false);
   const scrollRef = useRef(null);
+  useReadingPosition(scrollRef, note.id, !loading && Boolean(doc?.pages?.length), zoom, setZoom);
+  const pointerPage = useReadingPointer(scrollRef, note.id, loading, activeTool, spread, zoom);
+  const [readingWidth,setReadingWidth]=useState(0);
+  useEffect(()=>{
+    if(!spread || !scrollRef.current)return;
+    const observer=new ResizeObserver(([entry])=>setReadingWidth(entry.contentRect.width));
+    observer.observe(scrollRef.current);
+    return ()=>observer.disconnect();
+  },[spread,pdfDoc]);
   const imageInputRef = useRef(null);
   const zoomRef = useRef(zoom);
   const undoRef = useRef(null);
@@ -178,7 +196,6 @@ export default function EditorView({ toggleBrowser,
     async function load() {
       setLoading(true);
       setDismissedStarter(false); setExpandedTools(false);
-      thumbCapturedRef.current = false;
       undoStackRef.current = [];
       redoStackRef.current = [];
       setUndoCount(0);
@@ -187,7 +204,10 @@ export default function EditorView({ toggleBrowser,
       setOpenPopover(null);
 
       try {
-        const fetchedDoc = await api.getDoc(note.id);
+                const serverDoc = await api.getDoc(note.id);
+        const draft = (await getOfflineDraft(note.id))?.doc;
+        const fetchedDoc = draft || serverDoc;
+        offlineVersion.current=fetchedDoc.offlineVersion;
         let nextDoc = {
           version: 1,
           docMode: Boolean(fetchedDoc.docMode || note.isDocNote),
@@ -203,6 +223,7 @@ export default function EditorView({ toggleBrowser,
           const loadingTask = pdfjsLib.getDocument({
             url: api.getSourcePdfUrl(note.id, fetchedDoc.pdfRevision || note.updatedAt),
             cMapPacked: true,
+            disableRange: !!(await getOfflineDraft(note.id)),
           });
           loadedPdf = await loadingTask.promise;
           if (cancelled) {
@@ -261,7 +282,8 @@ export default function EditorView({ toggleBrowser,
             needsSave = true;
           }
           if (needsSave) {
-            const saveRes = await api.saveDoc(note.id, nextDoc);
+            const saveRes = draft ? null : await api.saveDoc(note.id, nextDoc).catch(() => null);
+            if(saveRes?.offlineVersion)offlineVersion.current=saveRes.offlineVersion;
             if (saveRes?.note) onNoteUpdated(saveRes.note);
           }
         } else {
@@ -324,15 +346,29 @@ export default function EditorView({ toggleBrowser,
         clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
       }
+      const save = async () => {
       setSaveState('saving');
       try {
-        const res = await api.saveDoc(note.id, payload);
+        const draft = (await getOfflineDraft(note.id))?.doc;
+        const res = await api.saveDoc(note.id, payload, draft?.offlineVersion);
+        offlineVersion.current=res.offlineVersion;
+        await cacheNoteDoc(note.id,{...payload,offlineVersion:res.offlineVersion});
+        if(draft)await clearOfflineDraft(note.id);
         setSaveState('saved');
         if (res?.note) onNoteUpdated(res.note);
       } catch (err) {
+        if ((!err.status || err.status===409) && await storeOfflineDraft(note.id,{...payload,offlineVersion:offlineVersion.current}).catch(()=>false)) {
+          setSaveState('offline');
+          if(err.status===409)showToast(err.message,'error');
+          return;
+        }
         setSaveState('dirty');
         showToast(`自动保存失败：${err.message}`, 'error');
       }
+      };
+      const operation=saveQueue.current.then(save,save);
+      saveQueue.current=operation;
+      await operation;
     },
     [note.id, onNoteUpdated, showToast]
   );
@@ -532,28 +568,7 @@ export default function EditorView({ toggleBrowser,
     handleCommitPage(selection.pageIndex, { ...page, strokes, shapes });
   }
 
-  const handleCaptureThumbnail = useCallback(
-    (bgCanvas) => {
-      if (thumbCapturedRef.current || !bgCanvas) return;
-      thumbCapturedRef.current = true;
-      try {
-        const thumbW = 280;
-        const ratio = bgCanvas.height / bgCanvas.width;
-        const thumbH = Math.round(thumbW * ratio);
-        const off = document.createElement('canvas');
-        off.width = thumbW;
-        off.height = thumbH;
-        const ctx = off.getContext('2d');
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, thumbW, thumbH);
-        ctx.drawImage(bgCanvas, 0, 0, thumbW, thumbH);
-        api.uploadThumbnail(note.id, off.toDataURL('image/png', 0.85)).catch(() => {});
-      } catch {
-        // ignore
-      }
-    },
-    [note.id]
-  );
+
 
   async function handleSaveTitle() {
     const clean = title.trim();
@@ -584,10 +599,8 @@ export default function EditorView({ toggleBrowser,
     }
   }
 
-  function handleToggleZoomFit() {
-    if (Math.abs(zoom - 1) > 0.05) {
-      setZoom(1);
-    } else if (scrollRef.current && doc?.pages?.[0]) {
+  function handleZoomFit() {
+    if (scrollRef.current && doc?.pages?.[0]) {
       const avail = scrollRef.current.clientWidth - 72;
       const pW = Number(doc.pages[0].width) || 612;
       setZoom(Number(Math.max(0.5, Math.min(2, avail / pW)).toFixed(2)));
@@ -596,7 +609,7 @@ export default function EditorView({ toggleBrowser,
 
   const searchJump=useRef(null)
   useEffect(()=>{
-    const jumpKey=note.searchPage==null?null:`${note.id}:${note.searchPage}`
+    const jumpKey = note.searchPage == null ? null : note.searchHit
     if(loading||!doc||jumpKey==null||searchJump.current===jumpKey)return
     const i=Math.min(note.searchPage,doc.pages.length-1)
     const timer=setTimeout(()=>{
@@ -609,7 +622,7 @@ export default function EditorView({ toggleBrowser,
       }
     },150)
     return ()=>clearTimeout(timer)
-  },[loading,doc,note.id,note.searchPage])
+  },[loading,doc,note.id,note.searchPage,note.searchHit])
   undoRef.current = handleUndo;
   redoRef.current = handleRedo;
 
@@ -742,6 +755,11 @@ export default function EditorView({ toggleBrowser,
     }
 
     function onTouchStart(e) {
+      if (pencilInput.current.id !== null || Array.from(e.touches).some(t => t.touchType === 'stylus')) {
+        gesture = null;
+        return;
+      }
+      if (e.touches.length >= 2) pencilInput.current.pan = null;
       if (e.touches.length < 2) return;
       const { mx, my, dist } = getMetrics(e.touches);
       if (e.touches.length === 2) {
@@ -769,7 +787,7 @@ export default function EditorView({ toggleBrowser,
     }
 
     function onTouchMove(e) {
-      if (!gesture || e.touches.length < 2) return;
+      if (pencilInput.current.id !== null || !gesture || e.touches.length < 2) return;
       e.preventDefault();
       const { mx, my, dist } = getMetrics(e.touches);
       const move = Math.hypot(mx - gesture.mx0, my - gesture.my0);
@@ -799,6 +817,7 @@ export default function EditorView({ toggleBrowser,
     }
 
     function onTouchEnd(e) {
+      if (e.type === 'touchcancel' || pencilInput.current.id !== null) gesture = null;
       if (!gesture) return;
       if (e.touches.length > 0) return;
       const elapsed = Date.now() - gesture.startTime;
@@ -905,11 +924,11 @@ export default function EditorView({ toggleBrowser,
             />
           )}
           <span className="save-badge">
-            {saveState === 'saving' ? '保存中…' : saveState === 'dirty' ? '未保存' : <><Check size={13} /> 已保存</>}
+            {saveState === 'saving' ? '保存中…' : saveState === 'offline' ? '离线草稿' : saveState === 'dirty' ? '未保存' : <><Check size={13} /> 已保存</>}
           </span>
         </div>
 
-        <div className="editor-top-right"><button className="btn-icon" title="资料浏览器" onClick={toggleBrowser}><Globe size={18}/></button>{doc&&<FindText key={note.id} note={note} doc={doc} pdf={pdfDoc} jump={handleJumpToPage}/>}
+        <div className="editor-top-right">{doc&&<ReadingTools key={note.id} {...{note,doc,spread,showToast,setSpread}} pdf={pdfDoc} page={doc.pages[pointerPage] ? pointerPage : activePageIndex} workerUrl={pdfWorkerUrl} onSync={()=>flushSave()}/>}<button className="btn-icon" title="资料浏览器" onClick={toggleBrowser}><Globe size={18}/></button>{doc&&<FindText key={note.id} note={note} doc={doc} pdf={pdfDoc} jump={handleJumpToPage}/>}
           <button
             className={`btn-icon ${showPageDrawer ? 'active' : ''}`}
             onClick={() => setShowPageDrawer((v) => !v)}
@@ -995,22 +1014,24 @@ export default function EditorView({ toggleBrowser,
           </div>
         ) : (
           <>
-            <div className="editor-canvas-scroll" ref={scrollRef} style={isWhiteboardMode?{'--dot-step':(34*zoom)+'px','--board-paper':firstPage.paperColor||'#fff'}:undefined}>
+            <div className={`editor-canvas-scroll ${spread&&pdfDoc?"folio-spread":""}`} ref={scrollRef} data-zoom={zoom} style={isWhiteboardMode?{'--dot-step':(34*zoom)+'px','--board-paper':firstPage.paperColor||'#fff'}:undefined}>
               {doc.pages.map((page, idx) => (
                 <PageCanvas
                   key={page.id}
                   noteId={note.id}
                   page={page}
                   pageIndex={idx}
+                  searchHit={note.searchPage === idx ? note.searchHit : null}
                   pdfDoc={pdfDoc}
-                  zoom={zoom}
+                  zoom={spread&&pdfDoc&&readingWidth>24?zoom*Math.min(1,(readingWidth-20)/2/Math.max(...doc.pages.map(p=>p.width||612))):zoom}
                   activeTool={activeTool}
+                  pencilInput={pencilInput}
+                  pencilOnly={pencilOnly}
                   toolConfig={toolConfig}
                   selection={selection}
                   onSelect={setSelection}
                   onUpdatePage={handleUpdatePageLive}
                   onCommitPage={handleCommitPage}
-                  onCaptureThumbnail={handleCaptureThumbnail}
                   onVisible={setActivePageIndex}
                 />
               ))}
@@ -1153,6 +1174,13 @@ export default function EditorView({ toggleBrowser,
               <div className="nb-pop-section">
                 <div className="nb-pop-head">
                   <span>粗细</span>
+                  <label style={{display:'flex',alignItems:'center',gap:6,fontSize:14}}>
+                    <input type="checkbox" checked={pencilOnly} onChange={event => {
+                      const enabled = event.target.checked;
+                      setPencilOnly(enabled);
+                      localStorage.setItem('folio.pencilOnly', enabled ? 'on' : 'off');
+                    }}/>仅用 Apple Pencil 书写
+                  </label>
                 </div>
                 <div className="nb-seg-slider" style={{'--fill':(4.5+(currentPopStep<1?(currentPopStep===0.25?0:1):currentPopStep+1)*7)+'%'}}>
                   <input type="range" min="0" max="13" step="1" aria-label="粗细" value={currentPopStep<1?(currentPopStep===0.25?0:1):currentPopStep+1}
@@ -1502,10 +1530,53 @@ export default function EditorView({ toggleBrowser,
           >
             <Minus size={16} strokeWidth={1.9} />
           </button>
-          <button className="zoom-label" onClick={handleToggleZoomFit} title="切换 100% / 适应宽度">
-            {Math.round(zoom * 100)}%
-            <ChevronDown size={13} strokeWidth={2} />
-          </button>
+
+          <div className="zoom-picker"
+            onBlur={event => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setZoomMenuOpen(false);
+            }}
+            onKeyDown={event => {
+              if (event.key === 'Escape') setZoomMenuOpen(false);
+            }}>
+            <button className="zoom-label" aria-expanded={zoomMenuOpen}
+              onClick={() => setZoomMenuOpen(open => !open)}>
+              {Math.round(zoom * 100)}% <ChevronDown size={13} />
+            </button>
+            {zoomMenuOpen && <div className="zoom-options" role="group" aria-label="缩放比例">
+              <form className="zoom-entry" onSubmit={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                const field = event.currentTarget.elements.percent;
+                if (!field.reportValidity()) return;
+                setZoom(field.valueAsNumber / 100);
+                event.currentTarget.closest('.zoom-picker').querySelector('.zoom-label').focus();
+                setZoomMenuOpen(false);
+              }}>
+                <input name="percent" type="number" inputMode="decimal" min="50" max="300"
+                  step="any" required defaultValue={Math.round(zoom * 100)}
+                  aria-label="自定义缩放比例（50%至300%）"
+                  ref={field => {
+                    if (field && document.activeElement === field.closest('.zoom-picker').querySelector('.zoom-label')) {
+                      field.focus();
+                      field.select();
+                    }
+                  }}
+                  onKeyDown={event => {
+                    if (event.key === 'Escape') {
+                      event.currentTarget.closest('.zoom-picker').querySelector('.zoom-label').focus();
+                    } else {
+                      event.stopPropagation();
+                    }
+                  }} />
+                <span aria-hidden="true">%</span>
+              </form>
+              {[50, 75, 100, 110, 120, 130, 150, 175, 200, 250, 300].map(percent => (
+                <button key={percent} aria-pressed={zoom === percent / 100}
+                  onClick={() => { setZoom(percent / 100); setZoomMenuOpen(false); }}>{percent}%</button>
+              ))}
+              <button onClick={() => { handleZoomFit(); setZoomMenuOpen(false); }}>适应宽度</button>
+            </div>}
+          </div>
           <button
             className="btn-icon"
             style={{ width: 30, height: 30 }}
@@ -1519,6 +1590,10 @@ export default function EditorView({ toggleBrowser,
     </div>
   );
 }
+
+
+
+
 
 
 

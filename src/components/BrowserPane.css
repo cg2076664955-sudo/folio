@@ -44,13 +44,9 @@
 .editor-canvas-scroll{-webkit-overflow-scrolling:touch;-webkit-touch-callout:none}
 .page-layer-ink{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 [data-platform=ipad] .app-shell{height:100dvh;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);box-sizing:border-box;background:var(--bg-frosted)}
-[data-platform=ipad] .nb-sidebar-shell{width:252px;min-width:252px}
-[data-platform=ipad] .nb-sidebar-shell.collapsed{width:0;min-width:0}
-[data-platform=ipad] .nb-sidebar-shell .nb-sidebar{width:252px;min-width:252px}
 [data-platform=ipad] .home-scroll,[data-platform=ipad] .library-scroll{padding:24px 20px 112px}
 [data-platform=ipad] .editor-floating-dock{bottom:max(14px,env(safe-area-inset-bottom))}
 [data-platform=ipad] .local-find{bottom:max(16px,env(safe-area-inset-bottom))}
-@media(max-width:860px){[data-platform=ipad] .nb-sidebar-shell{width:220px;min-width:220px}[data-platform=ipad] .nb-sidebar-shell .nb-sidebar{width:220px;min-width:220px}}
 @media(max-width:760px){.webpane{position:absolute;inset:0;z-index:200}}
 /* Seamless Electron frameless titlebar with rounded main workspace corner */
 [data-desktop=electron] .app-shell{background:var(--bg-frosted)}
@@ -65,3 +61,81 @@
 [data-desktop=electron] .nb-sidebar-shell{position:relative;z-index:2}
 [data-desktop=electron] .home-topbar,[data-desktop=electron] .editor-topbar,[data-desktop=electron] .webpane .webtools{-webkit-app-region:no-drag}
 [data-desktop=electron] .library-view{padding-top:4px}
+
+/* iPad navigation */
+[data-platform=ipad] .app-shell {
+  --nav-width: clamp(308px, 25vw, 352px);
+  -webkit-text-size-adjust: 100%;
+}
+[data-platform=ipad] .nb-sidebar-shell:not(.collapsed),
+[data-platform=ipad] .nb-sidebar-shell .nb-sidebar {
+  width: var(--nav-width);
+  min-width: var(--nav-width);
+}
+[data-platform=ipad] .nb-sidebar-shell.collapsed {
+  width: 0;
+  min-width: 0;
+  pointer-events: none;
+}
+[data-platform=ipad] .nv { font-size: 16px; }
+[data-platform=ipad] .nv-tool {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr) repeat(4, 1.18fr);
+  height: 44px;
+  font-size: 15px;
+}
+[data-platform=ipad] .nv .nv-tool > button:not(.preferences *) {
+  white-space: nowrap;
+  width: 100%;
+  height: 44px;
+  justify-content: center;
+  padding: 0;
+}
+[data-platform=ipad] .nv-popup:not(.nv-profile) { top: 49px; }
+[data-platform=ipad] .nv-popup button,
+[data-platform=ipad] .nv-row { height: 44px; }
+[data-platform=ipad] .nv-scroll { gap: 1px; }
+[data-platform=ipad] .nv-heading,
+[data-platform=ipad] .nv .nv-row.nv-more { font-size: 15px; }
+[data-platform=ipad] .nv .nv-icon:not(.preferences *) { width: 40px; height: 40px; }
+[data-platform=ipad] .nv svg:not(.preferences *) { width: 19px; height: 19px; }
+[data-platform=ipad] .nv .nv-item .nv-icon { opacity: 1; right: 0; top: 2px; }
+[data-platform=ipad] .nv .nv-item .nv-row { padding-right: 42px; }
+[data-platform=ipad] .nv .nv-item small { visibility: visible; font-size: 13px; }
+[data-platform=ipad] .nv-task { height: 38px; font-size: 14px; }
+[data-platform=ipad] .nv-task button:first-child { position: relative; }
+[data-platform=ipad] .nv-task button:first-child::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
+}
+@media (max-width: 960px) {
+  [data-platform=ipad] .app-shell { --nav-width: min(308px, 94vw); }
+  [data-platform=ipad] .nb-sidebar-shell:not(.collapsed) {
+    position: absolute;
+    inset: env(safe-area-inset-top) auto env(safe-area-inset-bottom) env(safe-area-inset-left);
+    height: auto;
+    z-index: 65;
+    box-shadow: 4px 0 22px #13274420;
+  }
+}
+.tablet-dismiss { display: none; }
+@media (max-width: 960px) {
+  [data-platform=ipad] .tablet-dismiss {
+    display: block;
+    position: fixed;
+    inset: 0;
+    border: 0;
+    background: #15263629;
+    z-index: 64;
+  }
+}
+
+[data-platform=ipad] .app-shell { --nav-width: clamp(324px, 26vw, 364px); }
+[data-platform=ipad] .nv .nv-tool { grid-template-columns: repeat(3,minmax(0,1fr)) repeat(4,minmax(0,1.18fr)); }
+[data-platform=ipad] .nv .nv-tool > button { white-space: nowrap; min-width: 0; }
+[data-platform=ipad] button, [data-platform=ipad] .note-card, [data-platform=ipad] .note-list-row { touch-action: manipulation; }
+[data-platform=ipad] .note-card-star, [data-platform=ipad] .nb-side-row-more { opacity: 1; visibility: visible; }
+@media(max-width:960px) {
+  [data-platform=ipad] .app-shell { --nav-width: min(324px,94vw); }
+}

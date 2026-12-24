@@ -1,6 +1,6 @@
 import BrowserPane from './components/BrowserPane'
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Copy, Folder, FolderInput, Loader2, Pencil, Trash2, X } from 'lucide-react';
+import { Copy, Folder, FolderInput, Loader2, Pencil, SquareCheck, Trash2, X } from 'lucide-react';
 import { api, getServerUrl, isCapacitor, setServerUrl } from './api';
 import { SUBJECT_COLORS } from './constants';
 import Sidebar from './components/Sidebar';
@@ -40,6 +40,11 @@ export default function App() {
     setBrowser(!browser)
   }
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const closeTabletDrawer = () => {
+    if (document.documentElement.dataset.platform === 'ipad' && window.innerWidth <= 960) {
+      setSidebarCollapsed(true);
+    }
+  };
   const [activeView, setActiveView] = useState({ type: 'home' }); // home | all | unfiled | folder
   const [activeNote, setActiveNote] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -209,6 +214,7 @@ export default function App() {
         }
       }
       await refreshLibrary();
+      closeTabletDrawer();
       setActiveNote(nextNote);
     } catch (err) {
       showToast(err.message, 'error');
@@ -229,6 +235,7 @@ export default function App() {
         // ignore
       }
     }
+    closeTabletDrawer();
     setActiveNote(enriched);
   }
 
@@ -274,6 +281,44 @@ export default function App() {
     } catch (err) {
       showToast(err.message, 'error');
     }
+  }
+
+  const [librarySelectionRequest, setLibrarySelectionRequest] = useState(null);
+  const batchRunning = useRef(false);
+
+  async function runNoteBatch(notes, action, label) {
+    if (batchRunning.current) return;
+    batchRunning.current = true;
+    let completed = 0;
+    try {
+      for (const note of notes) {
+        try {
+          await action(note);
+          completed++;
+        } catch {
+          // Continue with the remaining notes and report the failed count.
+        }
+      }
+      await refreshLibrary();
+      const failed = notes.length - completed;
+      showToast('已' + label + ' ' + completed + ' 份笔记' + (failed ? '，' + failed + ' 份失败' : ''), failed ? 'error' : 'success');
+    } catch (error) {
+      showToast('操作已执行，但列表刷新失败：' + error.message, 'error');
+    } finally {
+      batchRunning.current = false;
+    }
+  }
+
+  function confirmBatchDelete(notes) {
+    setConfirmState({
+      title: '删除选中的笔记？',
+      message: '确定永久删除选中的 ' + notes.length + ' 份笔记吗？删除后无法恢复。',
+      confirmText: '删除',
+      onConfirm: () => {
+        setConfirmState(null);
+        return runNoteBatch(notes, note => api.deleteNote(note.id), '删除');
+      },
+    });
   }
 
   function handleDeleteNote(note) {
@@ -334,6 +379,7 @@ export default function App() {
         try {
           await api.deleteSubject(sub.id);
           if (activeView.type === 'folder' && activeView.id === sub.id) {
+            closeTabletDrawer();
             setActiveView({ type: 'all' });
           }
           await refreshLibrary();
@@ -398,6 +444,11 @@ export default function App() {
   }
 
   async function handleMoveNote(note, subjectId) {
+    if (note.notes) {
+      if (batchRunning.current) return;
+      setMoveNoteModal(null);
+      return runNoteBatch(note.notes, item => api.updateNote(item.id, { subjectId, touch: false }), '移动');
+    }
     try {
       await api.updateNote(note.id, { subjectId, touch: false });
       setMoveNoteModal(null);
@@ -482,18 +533,22 @@ export default function App() {
           onSearchChange={setSearchQuery}
           onGoHome={() => {
             setActiveNote(null);
+            closeTabletDrawer();
             setActiveView({ type: 'home' });
           }}
           onGoAllNotes={() => {
             setActiveNote(null);
+            closeTabletDrawer();
             setActiveView({ type: 'all' });
           }}
           onSelectUnfiled={() => {
             setActiveNote(null);
+            closeTabletDrawer();
             setActiveView({ type: 'unfiled' });
           }}
           onSelectFolder={(id) => {
             setActiveNote(null);
+            closeTabletDrawer();
             setActiveView({ type: 'folder', id });
           }}
           onOpenNote={handleOpenNote}
@@ -525,9 +580,10 @@ export default function App() {
         />
       </div>
 
+      {!sidebarCollapsed && <button className="tablet-dismiss" aria-label="收起导航" onClick={closeTabletDrawer} />}
       <div className="app-content">
         {activeNote ? (
-          <EditorView toggleBrowser={toggleBrowser}
+          <EditorView key={activeNote.id} toggleBrowser={toggleBrowser}
             backLabel={{home:"主页",all:"全部笔记",unfiled:"未归类",folder:library.subjects.find(x=>x.id===activeView.id)?.name}[activeView.type]||"笔记库"}
             note={activeNote}
             fontFamily={config.fontFamily || 'Noto Sans SC'}
@@ -592,6 +648,9 @@ export default function App() {
           />
         ) : (
           <LibraryView
+            selectionRequest={librarySelectionRequest} consumeSelectionRequest={setLibrarySelectionRequest}
+            onBatchMove={notes => setMoveNoteModal({ notes })}
+            onBatchDelete={confirmBatchDelete}
             onGoHome={()=>{setSearchQuery('');setActiveView({type:'home'})}}
             onCreateWhiteboard={()=>handleCreateNoteFromTemplate({title:'新白板',paperType:'dotted',paperColor:'#FFFFFF',lineSpacing:38,isWhiteboard:true})}
             library={library}
@@ -626,6 +685,11 @@ export default function App() {
         >
           {contextMenu.kind === 'note' && (
             <>
+              {!activeNote && activeView.type !== 'home' && <button className="menu-item"
+                onClick={() => {
+                  setLibrarySelectionRequest({ id: contextMenu.item.id });
+                  setContextMenu(null);
+                }}><SquareCheck size={14} /> 多选文稿</button>}
               <button
                 className="menu-item"
                 onClick={() => {
@@ -883,14 +947,14 @@ export default function App() {
         <div className="modal-backdrop" onClick={() => setMoveNoteModal(null)}>
           <div className="modal-panel" style={{ maxWidth: 360 }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h3 className="modal-title">移动「{moveNoteModal.title}」</h3>
+              <h3 className="modal-title">{moveNoteModal.notes ? '移动 ' + moveNoteModal.notes.length + ' 份笔记' : '移动「' + moveNoteModal.title + '」'}</h3>
               <button className="btn-icon" onClick={() => setMoveNoteModal(null)}>
                 <X size={17} />
               </button>
             </div>
             <div className="modal-body" style={{ gap: 4 }}>
               <div
-                className={`nb-side-row ${!moveNoteModal.subjectId ? 'active' : ''}`}
+                className={`nb-side-row ${!moveNoteModal.notes && !moveNoteModal.subjectId ? 'active' : ''}`}
                 onClick={() => handleMoveNote(moveNoteModal, null)}
               >
                 <Folder size={14} color="var(--text-secondary)" />
@@ -921,5 +985,6 @@ export default function App() {
     </div>
   );
 }
+
 
 

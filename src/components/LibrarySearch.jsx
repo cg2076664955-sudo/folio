@@ -48,7 +48,7 @@ export default function LibrarySearch({library,onOpenNote}){
  },[open,q,offset])
  function choose(hit){
   const note=library.notes.find(n=>n.id===hit.id)
-  if(note)onOpenNote({...note,searchPage:hit.page})
+  if(note)onOpenNote({...note,searchPage:hit.page, searchHit:{...hit, query:q.trim()}})
  }
  const hits=result?.hits||[]
  return <div onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))show(false)}} onKeyDown={e=>{if(e.key==='Escape')show(false)}}>

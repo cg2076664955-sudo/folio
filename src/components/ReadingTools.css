@@ -1,0 +1,19 @@
+.reading-tools{position:absolute;z-index:90;top:52px;right:12px;width:min(370px,92%);max-height:70vh;overflow:auto;background:var(--bg-modal);color:var(--text-primary);border:1px solid var(--border-card);border-radius:16px;box-shadow:0 8px 24px #152b4c26;padding:14px;display:grid;gap:8px;font-size:14px}
+.reading-tools header,.reading-tools form,.reading-actions{display:flex;align-items:center;gap:8px}
+.reading-tools header{justify-content:space-between}
+.reading-tools p{margin:3px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.reading-tools button,.reading-tools a{border:0;border-radius:8px;padding:5px 9px;background:var(--bg-input);color:inherit;cursor:pointer}
+.reading-tools input,.reading-tools textarea{padding:8px;border:1px solid var(--border-card);border-radius:8px;background:var(--bg-input);color:inherit;min-width:0}
+.reading-tools input{flex:1}
+.reading-tools textarea{height:105px;resize:vertical}
+.editor-canvas-scroll.folio-spread{display:grid;grid-template-columns:max-content max-content;justify-content:safe center;align-items:start;align-content:start;row-gap:20px}
+.editor-canvas-scroll.reading-hand,
+.editor-canvas-scroll.reading-hand * {
+  cursor: grab !important;
+  user-select: none;
+}
+.editor-canvas-scroll.reading-grab,
+.editor-canvas-scroll.reading-grab * {
+  cursor: grabbing !important;
+  scroll-behavior: auto;
+}
