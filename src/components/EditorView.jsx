@@ -7,7 +7,7 @@ import FindText from './FindText';
 import {ColorMenu} from './RoundMenus'
 import ToolHints from './ToolHints';
 import Glyph from './Glyph';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
@@ -152,6 +152,7 @@ export default function EditorView({ toggleBrowser,
 
   const [zoom, setZoom] = useState(1);
   const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
+  const [tappedPage, setTappedPage] = useState(null);
   const [activePageIndex, setActivePageIndex] = useState(0);
   const [showPageDrawer, setShowPageDrawer] = useState(false);
   const [selection, setSelection] = useState(null);
@@ -176,6 +177,12 @@ export default function EditorView({ toggleBrowser,
     return ()=>observer.disconnect();
   },[spread,pdfDoc]);
   const imageInputRef = useRef(null);
+  const pinchScroll = useRef(null);
+  useLayoutEffect(() => {
+    if (!pinchScroll.current) return;
+    scrollRef.current?.scrollTo({...pinchScroll.current, behavior:'instant'});
+    pinchScroll.current = null;
+  }, [zoom]);
   const zoomRef = useRef(zoom);
   const undoRef = useRef(null);
   const redoRef = useRef(null);
@@ -737,6 +744,8 @@ export default function EditorView({ toggleBrowser,
     const el = scrollRef.current;
     if (!el) return;
     let gesture = null;
+    let frame = 0;
+    let pending = null;
 
     function getMetrics(touches) {
       const n = touches.length;
@@ -805,15 +814,29 @@ export default function EditorView({ toggleBrowser,
           const curAnchorX = mx - rect.left;
           const curAnchorY = my - rect.top;
 
-          setZoom(nextZoom);
-          requestAnimationFrame(() => {
-            el.scrollLeft = (gesture.sl0 + anchorX) * ratio - curAnchorX;
-            el.scrollTop = (gesture.st0 + anchorY) * ratio - curAnchorY;
-          });
+          pending = {
+            zoom: nextZoom,
+            left: (gesture.sl0 + anchorX) * ratio - curAnchorX,
+            top: (gesture.st0 + anchorY) * ratio - curAnchorY,
+          };
+          if (!frame) frame = requestAnimationFrame(applyGesture);
         }
       }
       gesture.lastMx = mx;
       gesture.lastMy = my;
+    }
+
+    function applyGesture() {
+      frame = 0;
+      if (!pending) return;
+      const { zoom: nextZoom, left, top } = pending;
+      pending = null;
+      if (nextZoom === zoomRef.current) {
+        el.scrollTo({left, top, behavior:'instant'});
+      } else {
+        pinchScroll.current = {left, top};
+        setZoom(nextZoom);
+      }
     }
 
     function onTouchEnd(e) {
@@ -843,6 +866,8 @@ export default function EditorView({ toggleBrowser,
     el.addEventListener('touchend', onTouchEnd, { passive: true });
     el.addEventListener('touchcancel', onTouchEnd, { passive: true });
     return () => {
+      cancelAnimationFrame(frame);
+      pinchScroll.current = null;
       el.removeEventListener('touchstart', onTouchStart);
       el.removeEventListener('touchmove', onTouchMove);
       el.removeEventListener('touchend', onTouchEnd);
@@ -928,7 +953,7 @@ export default function EditorView({ toggleBrowser,
           </span>
         </div>
 
-        <div className="editor-top-right">{doc&&<ReadingTools key={note.id} {...{note,doc,spread,showToast,setSpread}} pdf={pdfDoc} page={doc.pages[pointerPage] ? pointerPage : activePageIndex} workerUrl={pdfWorkerUrl} onSync={()=>flushSave()}/>}<button className="btn-icon" title="资料浏览器" onClick={toggleBrowser}><Globe size={18}/></button>{doc&&<FindText key={note.id} note={note} doc={doc} pdf={pdfDoc} jump={handleJumpToPage}/>}
+        <div className="editor-top-right">{doc&&<ReadingTools key={note.id} {...{note,doc,spread,showToast,setSpread}} pdf={pdfDoc} page={tappedPage ?? (doc.pages[pointerPage] ? pointerPage : activePageIndex)} workerUrl={pdfWorkerUrl} onSync={()=>flushSave()}/>}<button className="btn-icon" title="资料浏览器" onClick={toggleBrowser}><Globe size={18}/></button>{doc&&<FindText key={note.id} note={note} doc={doc} pdf={pdfDoc} jump={handleJumpToPage}/>}
           <button
             className={`btn-icon ${showPageDrawer ? 'active' : ''}`}
             onClick={() => setShowPageDrawer((v) => !v)}
@@ -1014,7 +1039,11 @@ export default function EditorView({ toggleBrowser,
           </div>
         ) : (
           <>
-            <div className={`editor-canvas-scroll ${spread&&pdfDoc?"folio-spread":""}`} ref={scrollRef} data-zoom={zoom} style={isWhiteboardMode?{'--dot-step':(34*zoom)+'px','--board-paper':firstPage.paperColor||'#fff'}:undefined}>
+            <div className={`editor-canvas-scroll ${spread&&pdfDoc?"folio-spread":""}`} ref={scrollRef} data-zoom={zoom} onClickCapture={event=>{
+              if(document.documentElement.dataset.platform!=='ipad')return;
+              const sheet=event.target.closest('[data-page-index]');
+              if(sheet)setTappedPage(Number(sheet.dataset.pageIndex));
+            }} style={isWhiteboardMode?{'--dot-step':(34*zoom)+'px','--board-paper':firstPage.paperColor||'#fff'}:undefined}>
               {doc.pages.map((page, idx) => (
                 <PageCanvas
                   key={page.id}

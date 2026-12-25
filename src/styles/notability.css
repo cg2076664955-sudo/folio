@@ -3285,3 +3285,31 @@ button.pref-line{cursor:pointer}
 .note-thumb .library-select-box { position: absolute; top: 10px; right: 10px; z-index: 2; }
 .note-thumb:has(.library-select-box) .note-card-star { display: none; }
 [data-batch-selected="true"] { outline: 2px solid #497aff; outline-offset: -2px; }
+
+.home-recent-strip {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scroll-snap-type: x proximity;
+  padding: 4px 3px 12px;
+}
+.home-recent-card {
+  flex: 0 0 clamp(145px, 17vw, 205px);
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 0 10px;
+  border: 1px solid var(--border-card);
+  border-radius: 16px;
+  background: var(--bg-card, Canvas);
+  color: inherit;
+  text-align: left;
+  box-shadow: 0 3px 10px #16223612;
+  scroll-snap-align: start;
+}
+.home-recent-cover { height: 154px; display: grid; place-items: center; background: var(--bg-frosted); overflow: hidden; }
+.home-recent-cover img { width: 100%; height: 100%; object-fit: cover; object-position: center top; }
+.home-recent-card strong, .home-recent-meta { display: block; margin: 8px 10px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-recent-meta { display: flex; justify-content: space-between; gap: 5px; color: var(--text-secondary); font-size: 12px; }
+.home-recent-meta small { overflow: hidden; text-overflow: ellipsis; padding: 1px 6px; border-radius: 10px; background: var(--bg-pill-blue); }
+.reading-tools p { white-space: pre-line; }
